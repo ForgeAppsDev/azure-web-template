@@ -8,21 +8,32 @@ on:
       - 'bootstrap/**'
       - 'provision/**'
       - '.github/workflows/**'
+      - 'tests/template-pipeline.test.cjs'
   pull_request:
     paths:
       - 'infra/**'
       - 'bootstrap/**'
       - 'provision/**'
       - '.github/workflows/**'
+      - 'tests/template-pipeline.test.cjs'
 
 permissions:
   contents: read
 
+# Cancel superseded PR checks, not main-branch validations.
+concurrency:
+  group: infra-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   bicep:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Verify shared pipeline contracts
+        if: hashFiles('tests/template-pipeline.test.cjs') != ''
+        run: node --test tests/template-pipeline.test.cjs
       - name: Build main template
         run: az bicep build --file infra/main.bicep
       - name: Build parameter profiles

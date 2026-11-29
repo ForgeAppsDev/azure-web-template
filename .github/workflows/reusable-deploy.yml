@@ -78,6 +78,7 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     concurrency:
       group: azure-${{ inputs.resource_group }}
       cancel-in-progress: false
@@ -161,6 +162,16 @@ jobs:
             echo "VITE_API_BASE_URL=https://$(jq -r '.functionAppHostname.value' <<< "$outputs")/api" >> "$GITHUB_ENV"
           fi
 
+      # Cache only package downloads, never node_modules or built output.
+      - name: Cache npm package downloads
+        if: ${{ hashFiles(format('{0}/package-lock.json', inputs.frontend_path), format('{0}/npm-shrinkwrap.json', inputs.frontend_path)) != '' }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/package-lock.json', inputs.frontend_path), format('{0}/npm-shrinkwrap.json', inputs.frontend_path)) }}
+          restore-keys: |
+            npm-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Prepare frontend
         id: frontend
         shell: bash
@@ -242,6 +253,16 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+
+      # Cache dependency packages only; the project is still published normally.
+      - name: Cache NuGet package downloads
+        if: inputs.profile != 'static' && steps.functions.outputs.project != ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', '**/*.fsproj', '**/*.props', '**/*.targets', '**/packages.lock.json', '**/NuGet.Config', '**/nuget.config', '**/global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Publish Functions backend
         if: inputs.profile != 'static' && steps.functions.outputs.project != ''
