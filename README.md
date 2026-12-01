@@ -169,6 +169,13 @@ Infrastructure is created or updated idempotently, then the frontend and optiona
 Functions backend are deployed. Changes to the central deployment pipeline apply to
 all clients on their next run without editing 30 repositories.
 
+### Optional application authentication
+
+For apps using Auth0 passwordless email, Supabase Auth and Azure Static Web Apps,
+follow the [deployment and troubleshooting runbook](docs/auth0-supabase-azure.md).
+It also covers Cloudflare Turnstile and Azure Communication Services for
+app-owned public registration forms.
+
 ## Expected client layout
 
 The reusable deployment supports either a Node frontend or plain static HTML:
