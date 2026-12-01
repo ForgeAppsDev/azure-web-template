@@ -184,6 +184,29 @@ infra/main.bicep
 Paths can be changed through reusable-workflow inputs if a client needs a different
 layout.
 
+## CI/CD cost controls
+
+The reusable deployment runs in the **calling repository**; private client jobs
+consume the organization's Actions allowance even when the central template is
+public. The central workflow stays a single serialized deployment job. It caches
+npm and NuGet download directories, keyed by OS, architecture and dependency
+inputs. It never intentionally caches build output, credentials, Azure tokens, or
+`node_modules`. Normal `npm ci`, frontend builds and `dotnet publish` still run.
+Static sites without a Node lockfile skip the npm cache; static profiles skip
+Functions and NuGet steps.
+
+New client wrappers skip automatic deployments for pushes containing only
+`README.md` or `docs/**` changes. These paths must remain documentation-only;
+remove the filter if the app publishes those files. Manual deployment remains
+available. Existing wrappers are snapshots: copy this trigger policy separately.
+Clients calling the central workflow at `@main` receive central cache and timeout
+improvements on their next run; custom pipelines such as Compass opt in separately.
+
+Superseded infrastructure PR validation is cancelled. Production deployment
+serialization, full Bicep validation, actionlint, OIDC and smoke tests remain.
+No billing settings, permissions or Azure resource settings change. Actual
+savings depend on cache hit rates and dependency download times.
+
 ## Direct infrastructure deployment
 
 For local diagnostics or one-off deployment:
