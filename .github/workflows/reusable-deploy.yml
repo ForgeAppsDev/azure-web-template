@@ -39,6 +39,12 @@ on:
         required: false
         default: 'dist'
         type: string
+      # Optional same-run artifact from a successful static frontend test job.
+      # Serverless frontends need runtime API configuration before building.
+      frontend_artifact_name:
+        required: false
+        default: ''
+        type: string
       functions_path:
         required: false
         default: 'api'
@@ -94,12 +100,18 @@ jobs:
           path: .platform
 
       - name: Validate deployment inputs
+        env:
+          FRONTEND_ARTIFACT_NAME: ${{ inputs.frontend_artifact_name }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "${{ inputs.profile }}" =~ ^(static|serverless|advanced)$ ]]
           [[ "${{ inputs.environment_name }}" =~ ^(dev|test|staging|prod)$ ]]
           [[ "${{ inputs.project_name }}" =~ ^[a-z0-9][a-z0-9-]{1,39}$ ]]
+          if [[ -n "$FRONTEND_ARTIFACT_NAME" && "${{ inputs.profile }}" != "static" ]]; then
+            echo "::error::Prebuilt frontend artifacts are supported only for static deployments."
+            exit 1
+          fi
 
       - name: Validate serverless configuration
         if: inputs.profile != 'static'
@@ -122,6 +134,18 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Download validated same-run frontend
+        if: inputs.frontend_artifact_name != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.frontend_artifact_name }}
+          path: .deploy/prebuilt-frontend
+
+      - name: Verify prebuilt static entrypoint
+        if: inputs.frontend_artifact_name != ''
+        shell: bash
+        run: test -f .deploy/prebuilt-frontend/index.html
 
       - name: Azure login with GitHub OIDC
         uses: azure/login@v2
@@ -164,7 +188,7 @@ jobs:
 
       # Cache only package downloads, never node_modules or built output.
       - name: Cache npm package downloads
-        if: ${{ hashFiles(format('{0}/package-lock.json', inputs.frontend_path), format('{0}/npm-shrinkwrap.json', inputs.frontend_path)) != '' }}
+        if: ${{ inputs.frontend_artifact_name == '' && hashFiles(format('{0}/package-lock.json', inputs.frontend_path), format('{0}/npm-shrinkwrap.json', inputs.frontend_path)) != '' }}
         uses: actions/cache@v4
         with:
           path: ~/.npm
@@ -174,13 +198,17 @@ jobs:
 
       - name: Prepare frontend
         id: frontend
+        env:
+          FRONTEND_ARTIFACT_NAME: ${{ inputs.frontend_artifact_name }}
         shell: bash
         working-directory: ${{ inputs.frontend_path }}
         run: |
           set -euo pipefail
           deploy_path=""
-          if [[ -f package.json ]]; then
-            npm ci
+          if [[ -n "$FRONTEND_ARTIFACT_NAME" ]]; then
+            deploy_path=".deploy/prebuilt-frontend"
+          elif [[ -f package.json ]]; then
+            npm ci --prefer-offline
             npm run build
             deploy_path="${{ inputs.frontend_path }}/${{ inputs.frontend_output_path }}"
           elif [[ -f index.html ]]; then
@@ -279,6 +307,7 @@ jobs:
 
 
       - name: Smoke test deployed catalog API
+        timeout-minutes: 8
         if: inputs.profile != 'static' && steps.functions.outputs.project != ''
         env:
           FUNCTION_HOST: ${{ steps.infrastructure.outputs.function_hostname }}
@@ -287,8 +316,8 @@ jobs:
           set -euo pipefail
           base="https://$FUNCTION_HOST/api"
           for attempt in $(seq 1 24); do
-            health=$(curl --silent --show-error --fail "$base/health" || true)
-            products_status=$(curl --silent --output /dev/null --write-out '%{http_code}' "$base/products" || true)
+            health=$(curl --connect-timeout 5 --max-time 10 --silent --show-error --fail "$base/health" || true)
+            products_status=$(curl --connect-timeout 5 --max-time 10 --silent --output /dev/null --write-out '%{http_code}' "$base/products" || true)
             if [[ "$health" == *'"status":"ok"'* && "$products_status" == "200" ]]; then
               break
             fi
@@ -298,7 +327,7 @@ jobs:
             fi
             sleep 5
           done
-          unauthenticated_status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+          unauthenticated_status=$(curl --connect-timeout 5 --max-time 10 --silent --output /dev/null --write-out '%{http_code}' \
             -X POST "$base/products" -H 'Content-Type: application/json' \
             --data '{"name":"unauthorized smoke test","description":"","price":1,"category":"test"}')
           [[ "$unauthenticated_status" == "401" ]]
