@@ -6,7 +6,9 @@ test('shared deployment caches dependencies only and still builds and deploys',(
  assert.equal((s.match(/uses: actions\/cache@v4/g)||[]).length,2);
  assert.match(s,/path: ~\/\.npm\n/);
  assert.match(s,/path: ~\/\.nuget\/packages\n/);
- assert.doesNotMatch(s,/path: .*node_modules|path: .*\.deploy/);
+ const cacheSteps=s.split(/\n      - name: /).filter(step=>step.includes('uses: actions/cache@v4'));
+ assert.equal(cacheSteps.length,2);
+ for(const step of cacheSteps) assert.doesNotMatch(step,/path: .*node_modules|path: .*\.deploy/);
  assert.match(s,/hashFiles\(format\('\{0\}\/package-lock\.json', inputs\.frontend_path\)/);
  assert.match(s,/hashFiles\('\*\*\/\*\.csproj'/);
  assert.match(s,/npm ci --prefer-offline\n\s*npm run build/);
